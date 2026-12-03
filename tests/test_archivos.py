@@ -1,14 +1,21 @@
 """Pruebas del cifrado de archivos por bloques (encrypt_file_blocks / decrypt_file_blocks)."""
 
+import contextlib
+import io
 import secrets
+import tempfile
 import unittest
+from pathlib import Path
 
+from src import cli
 from src.oaep import DECRYPTION_ERROR
 from src.rsa import (
     TAM_CABECERA,
     decrypt_file_blocks,
     encrypt_file_blocks,
     generate_keypair,
+    save_private_key,
+    save_public_key,
 )
 
 K = 256           # bytes del modulo con 2048 bits
@@ -113,6 +120,78 @@ class TestArchivosPorBloques(unittest.TestCase):
             encrypt_file_blocks("texto", self.pub)
         with self.assertRaises(TypeError):
             decrypt_file_blocks("texto", self.priv)
+
+
+def _cli(*argv):
+    """Ejecuta la CLI en el mismo proceso; devuelve (codigo de salida, texto impreso)."""
+    salida = io.StringIO()
+    with contextlib.redirect_stdout(salida):
+        codigo = cli.main(list(argv))
+    return codigo, salida.getvalue()
+
+
+class TestCliArchivos(unittest.TestCase):
+
+    @classmethod
+    def setUpClass(cls):
+        cls._tmp = tempfile.TemporaryDirectory()
+        cls.d = Path(cls._tmp.name)
+        pub, priv = generate_keypair(2048)
+        cls.pub = str(cls.d / "pub.json")
+        cls.priv = str(cls.d / "priv.json")
+        save_public_key(pub, cls.pub)
+        save_private_key(priv, cls.priv, insecure_plain=True)  # sin contrasena: solo tests
+
+    @classmethod
+    def tearDownClass(cls):
+        cls._tmp.cleanup()
+
+    def _cifrar_y_descifrar(self, nombre: str, data: bytes):
+        original = self.d / nombre
+        original.write_bytes(data)
+        enc, dec = self.d / (nombre + ".enc"), self.d / (nombre + ".dec")
+        codigo, txt_enc = _cli("encrypt-file", "--key", self.pub, "--in", str(original), "--out", str(enc))
+        self.assertEqual(codigo, 0, txt_enc)
+        codigo, txt_dec = _cli("decrypt-file", "--key", self.priv, "--in", str(enc), "--out", str(dec))
+        self.assertEqual(codigo, 0, txt_dec)
+        self.assertEqual(dec.read_bytes(), data)
+        return txt_enc, txt_dec
+
+    def test_binario_ida_y_vuelta_con_progreso(self):
+        data = b"\x00\x00PDF" + secrets.token_bytes(1000)  # 1005 bytes -> 6 bloques
+        txt_enc, txt_dec = self._cifrar_y_descifrar("doc.bin", data)
+        for txt in (txt_enc, txt_dec):
+            self.assertIn("Bloque 6 de 6", txt)
+            self.assertIn("Tiempo total:", txt)
+
+    def test_archivo_vacio(self):
+        self._cifrar_y_descifrar("vacio.bin", b"")
+
+    def test_archivo_alterado_da_error_y_no_escribe_salida(self):
+        original = self.d / "a.bin"
+        original.write_bytes(secrets.token_bytes(500))
+        enc, dec = self.d / "a.enc", self.d / "a.dec"
+        _cli("encrypt-file", "--key", self.pub, "--in", str(original), "--out", str(enc))
+        datos = bytearray(enc.read_bytes())
+        datos[-1] ^= 0x01
+        enc.write_bytes(bytes(datos))
+        codigo, txt = _cli("decrypt-file", "--key", self.priv, "--in", str(enc), "--out", str(dec))
+        self.assertEqual(codigo, 1)
+        self.assertIn("decryption error", txt)
+        self.assertFalse(dec.exists())
+
+    def test_errores_sin_traceback(self):
+        casos = [
+            ("encrypt-file", "--key", self.pub, "--in", str(self.d / "no_existe"), "--out", str(self.d / "x")),
+            ("encrypt-file", "--key", self.pub, "--in", self.pub, "--out", self.pub),
+            ("decrypt-file", "--key", self.priv, "--in", self.pub, "--out", str(self.d / "y")),
+        ]
+        for argv in casos:
+            with self.subTest(argv=argv[0:1] + argv[3:5]):
+                codigo, txt = _cli(*argv)
+                self.assertEqual(codigo, 1, txt)
+                self.assertIn("[-]", txt)
+                self.assertNotIn("Traceback", txt)
 
 
 if __name__ == "__main__":

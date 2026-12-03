@@ -4,6 +4,7 @@ CLI de RSA-Sign.
 Subcomandos:
 - keygen: Generacion de pares de claves RSA (1024, 2048, 3072, 4096 bits).
 - encrypt / decrypt: Cifrado y descifrado asimetrico con relleno OAEP-SHA256.
+- encrypt-file / decrypt-file: Archivos binarios de cualquier tamano, por bloques OAEP.
 - sign / verify: Firma digital RSA-PSS sobre SHA-256 (archivos por streaming).
 - attack-fermat: Factorizacion de Fermat y recuperacion de clave privada (demo).
 - corrupt: Inversion de un bit en firma o criptograma (demo).
@@ -19,6 +20,7 @@ import argparse
 import getpass
 import os
 import sys
+import time
 import warnings
 from pathlib import Path
 
@@ -34,6 +36,8 @@ try:
         is_encrypted_key_file,
         encrypt_oaep,
         decrypt_oaep,
+        encrypt_file_blocks,
+        decrypt_file_blocks,
         sign_hash,
         verify_hash,
         public_key_fingerprint,
@@ -62,6 +66,8 @@ except ImportError:
         is_encrypted_key_file,
         encrypt_oaep,
         decrypt_oaep,
+        encrypt_file_blocks,
+        decrypt_file_blocks,
         sign_hash,
         verify_hash,
         public_key_fingerprint,
@@ -257,6 +263,59 @@ def cmd_decrypt(args):
         print(f"[+] Mensaje descifrado: {plano.decode('utf-8', errors='replace')}")
 
 
+def _mostrar_progreso(i: int, total: int) -> None:
+    """Escribe 'Bloque i de total' siempre en el mismo renglon (\\r vuelve al inicio)."""
+    print(f"\r[*] Bloque {i} de {total}", end="", flush=True)
+    if i == total:
+        print()
+
+
+def _leer_binario(ruta: str) -> bytes:
+    with open(ruta, "rb") as f:
+        return f.read()
+
+
+def _escribir_binario(ruta: str, datos: bytes) -> None:
+    with open(ruta, "wb") as f:
+        f.write(datos)
+
+
+def _comprobar_rutas(args) -> None:
+    """Evita que --out pise el archivo de entrada."""
+    if os.path.abspath(args.entrada) == os.path.abspath(args.out):
+        raise CliError("--in y --out deben ser archivos distintos.")
+
+
+def cmd_encrypt_file(args):
+    _comprobar_rutas(args)
+    pub = load_public_key(args.key)
+    _mostrar_huella(pub)
+    t0 = time.perf_counter()
+    datos = _leer_binario(args.entrada)
+    print(f"[*] Cifrando {args.entrada} ({len(datos)} bytes)...")
+    cifrado = encrypt_file_blocks(datos, pub, progreso=_mostrar_progreso)
+    _escribir_binario(args.out, cifrado)
+    print(f"[+] Archivo cifrado guardado en: {args.out} ({len(cifrado)} bytes)")
+    print(f"    Tiempo total: {time.perf_counter() - t0:.2f} s")
+
+
+def cmd_decrypt_file(args):
+    _comprobar_rutas(args)
+    priv = _cargar_privada(args)
+    t0 = time.perf_counter()
+    datos = _leer_binario(args.entrada)
+    print(f"[*] Descifrando {args.entrada} ({len(datos)} bytes)...")
+    try:
+        plano = decrypt_file_blocks(datos, priv, progreso=_mostrar_progreso)
+    except ValueError:
+        print()  # cierra el renglon de progreso si quedo a medias
+        # Mensaje unico y fijo, como en decrypt: no se revela la causa.
+        raise CliError("Error de descifrado: decryption error") from None
+    _escribir_binario(args.out, plano)
+    print(f"[+] Archivo descifrado guardado en: {args.out} ({len(plano)} bytes)")
+    print(f"    Tiempo total: {time.perf_counter() - t0:.2f} s")
+
+
 def cmd_sign(args):
     priv = _cargar_privada(args)
     firma = sign_hash(_resumen_mensaje(args), priv)
@@ -399,6 +458,18 @@ def _construir_parser() -> argparse.ArgumentParser:
     p_dec.add_argument("--out", type=str, help="Archivo de salida")
     p_dec.add_argument("--pass-env", metavar="VAR", help="Leer la contrasena de la variable de entorno VAR")
 
+    # encrypt-file / decrypt-file ("in" es palabra reservada de Python: se guarda en args.entrada)
+    p_encf = subparsers.add_parser("encrypt-file", help="Cifrar un archivo binario por bloques RSA-OAEP")
+    p_encf.add_argument("--key", type=str, required=True, help="Ruta de clave publica")
+    p_encf.add_argument("--in", dest="entrada", type=str, required=True, help="Archivo a cifrar (cualquier tipo)")
+    p_encf.add_argument("--out", type=str, required=True, help="Archivo cifrado de salida")
+
+    p_decf = subparsers.add_parser("decrypt-file", help="Descifrar un archivo creado con encrypt-file")
+    p_decf.add_argument("--key", type=str, required=True, help="Ruta de clave privada")
+    p_decf.add_argument("--in", dest="entrada", type=str, required=True, help="Archivo cifrado")
+    p_decf.add_argument("--out", type=str, required=True, help="Archivo descifrado de salida")
+    p_decf.add_argument("--pass-env", metavar="VAR", help="Leer la contrasena de la variable de entorno VAR")
+
     # sign
     p_sign = subparsers.add_parser("sign", help="Firmar documento con RSA-PSS")
     p_sign.add_argument("--key", type=str, required=True, help="Ruta de clave privada")
@@ -444,6 +515,8 @@ COMANDOS = {
     "keygen": cmd_keygen,
     "encrypt": cmd_encrypt,
     "decrypt": cmd_decrypt,
+    "encrypt-file": cmd_encrypt_file,
+    "decrypt-file": cmd_decrypt_file,
     "sign": cmd_sign,
     "verify": cmd_verify,
     "attack-fermat": cmd_attack_fermat,
