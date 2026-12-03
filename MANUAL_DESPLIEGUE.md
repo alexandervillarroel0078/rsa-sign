@@ -281,20 +281,23 @@ Otras: `python cli.py demo-ataque maleabilidad`, `python cli.py demo-ataque e-pe
 
 ## 9. Interfaz gráfica
 
+Desde la carpeta raíz del proyecto (donde está `gui.py`):
+
 ```bash
 python gui.py
 ```
 
-1. Pestaña **1. Claves RSA**: elija el tamaño y pulse *Generar Nuevas Claves*. La barra de
-   progreso se mueve mientras se buscan los primos. Se muestran la clave pública y su huella;
-   la privada **no se muestra**. *Guardar Clave Privada* pide la contraseña dos veces y guarda
-   el archivo cifrado; *Cargar Clave Privada* la pide si el archivo está cifrado.
-2. Pestañas **2 y 3**: cifrar y descifrar con OAEP (etiqueta opcional).
-3. Pestaña **4**: firmar con PSS; muestra el hash SHA-256 y la firma en hexadecimal.
-4. Pestaña **5**: verificar, alterar 1 bit (firma o mensaje) y ataque de Fermat.
+En Windows, si `python` no funciona, use `py gui.py`. En Linux o macOS, `python3 gui.py`.
 
-El nombre del texto de ejemplo se toma del archivo `AUTORES` (primera línea que no sea
-comentario).
+**Orden de uso:** primero genere las claves en la pestaña 1; las demás pestañas las usan.
+
+1. Pestaña **1. Claves RSA**: elija el tamaño (2048 recomendado) y pulse *Generar Nuevas Claves*. Espere a que termine la barra de progreso (unos segundos). Se muestran la clave pública y su huella; la privada **no se muestra**. *Guardar Clave Privada* pide la contraseña dos veces y guarda el archivo cifrado; *Cargar Clave Privada* la pide si el archivo está cifrado.
+2. Pestaña **2. Cifrado OAEP**: cifrar un mensaje (etiqueta opcional) o un archivo completo con *Cifrar archivo...* (se cifra por bloques de 190 bytes y se guarda como `.enc`).
+3. Pestaña **3. Descifrado OAEP**: descifrar un mensaje o un archivo `.enc` con *Descifrar archivo...* (guárdelo con otro nombre, por ejemplo `Prueba_descifrada.jpg`).
+4. Pestaña **4. Firma PSS**: firmar un texto (muestra el hash SHA-256 y la firma en hexadecimal) o un archivo con *Firmar archivo...* (guarda un `.sig`).
+5. Pestaña **5. Verificación y Ataques**: verificar una firma o un archivo con *Verificar archivo...* (primero el archivo y luego su `.sig`), alterar 1 bit (firma o mensaje) y ataque de Fermat.
+
+El nombre del texto de ejemplo se toma del archivo `AUTORES` (primera línea que no sea comentario).
 
 ## 10. Benchmark
 
