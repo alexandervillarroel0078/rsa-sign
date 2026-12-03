@@ -9,11 +9,19 @@ claves, OAEP y PSS) está escrito a mano. En `src/` no se usan `hashlib`, `hmac`
 `pow(a, b, n)` ni librerías criptográficas: solo la biblioteca estándar de Python
 (`secrets` como fuente de aleatoriedad).
 
+# Video demostrativo
+
+Video demostrativo del sistema RSA-Sign (Grupo D, ELC107):
+
+[Ver el video en Google Drive](https://drive.google.com/drive/folders/1L9LyxqJEOy5hrE-NOXM-h8r8lg6Xiko2?usp=sharing)
+
+Enlace directo:
+https://drive.google.com/drive/folders/1L9LyxqJEOy5hrE-NOXM-h8r8lg6Xiko2?usp=sharing
+
 ## Integrantes
 
 | Nombre | Registro | Usuario de GitHub |
 | :--- | :--- | :--- |
-| Alurralde Nelson | 221043551 |  |
 | Guzman Montalvan Marcos Lehonti | 220030081 | MarcosLehonti |
 | Ponce Yepez Andres Reyes | 220002223 | Reyes2901 |
 | Villarroel Siancas Marcos Alexander | 216058368 | alexandervillarroel0078 |
