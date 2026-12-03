@@ -12,6 +12,7 @@ def gcd(a: int, b: int) -> int:
 
     :return: gcd(a, b) siempre no negativo.
     """
+    # Tomar valor absoluto y aplicar reducciones sucesivas por modulo
     a, b = abs(a), abs(b)
     while b:
         a, b = b, a % b
@@ -49,9 +50,11 @@ def modinv(a: int, n: int) -> int:
     """
     if n <= 0:
         raise ValueError("el modulo debe ser positivo")
+    # El inverso existe unicamente si a y n son coprimos (gcd == 1)
     g, x, _ = egcd(a % n, n)
     if g != 1:
         raise ValueError(f"no existe inverso: gcd({a}, {n}) = {g}")
+    # Ajustar el coeficiente x al representante canonico en [0, n)
     return x % n
 
 
@@ -70,6 +73,7 @@ def modexp(base: int, exp: int, mod: int) -> int:
     if mod == 1:
         return 0
 
+    # Inicializar acumulador neutro y reducir la base antes del bucle
     result = 1
     base %= mod
     while exp > 0:
