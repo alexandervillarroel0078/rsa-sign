@@ -14,6 +14,7 @@ def _sieve(limit: int) -> list:
     """
     Criba de Eratostenes simple: devuelve los primos menores que 'limit'.
     """
+    # Inicializar arreglo booleano marcando 0 y 1 como no primos
     es_primo = [True] * limit
     es_primo[0] = es_primo[1] = False
     i = 2
@@ -104,6 +105,7 @@ def generate_prime(bits: int) -> int:
     if bits < 2:
         raise ValueError("bits debe ser al menos 2")
 
+    # Repetir muestreo criptografico hasta hallar un primo probable de la longitud exacta
     while True:
         candidato = secrets.randbits(bits)
         # Forzamos el bit mas alto para que tenga exactamente 'bits' bits.
