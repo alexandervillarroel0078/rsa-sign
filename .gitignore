@@ -23,3 +23,22 @@ prompt_CU*.md
 Diagramas.eap
 Diagramas.ldb
 diagramas_png/
+
+
+
+# IDEs
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Sistema operativo
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Entornos virtuales
+.venv/
+venv/
+env/
