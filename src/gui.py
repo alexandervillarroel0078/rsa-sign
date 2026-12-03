@@ -29,6 +29,7 @@ from .rsa import (
     decrypt_file_blocks,
     sign,
     verify,
+    sign_hash,
     public_key_fingerprint,
 )
 from .attacks import (
@@ -36,7 +37,7 @@ from .attacks import (
     generate_weak_fermat_key,
     corrupt_bit,
 )
-from .sha256 import sha256_hex
+from .sha256 import sha256_hex, sha256_file
 from . import kdf_mac
 
 # rsa.save_*_key / load_*_key usan JSON con n, e, d en hexadecimal (no PEM).
@@ -537,6 +538,10 @@ class RSAGuiApp:
         f_btn.pack(fill="x", padx=10, pady=5)
         btn_firmar = ttk.Button(f_btn, text="Generar Firma Digital RSA-PSS", command=self._firmar_pss)
         btn_firmar.pack(side="left", padx=5)
+        self.btn_sign_file = ttk.Button(f_btn, text="Firmar archivo...", command=self._firmar_archivo)
+        self.btn_sign_file.pack(side="left", padx=5)
+        self.progress_sign = ttk.Progressbar(f_btn, mode="indeterminate", length=90)
+        self.progress_sign.pack(side="left", padx=5)
 
         f_res = ttk.LabelFrame(self.tab4, text="Detalles de la Firma Digital")
         f_res.pack(fill="both", expand=True, padx=10, pady=5)
@@ -568,6 +573,40 @@ class RSAGuiApp:
             self.txt_sign_out.insert("end", texto)
         except Exception as e:
             messagebox.showerror("Error al Firmar", str(e))
+
+    def _firmar_archivo(self):
+        if not self.current_priv:
+            messagebox.showwarning("Atencion", SIN_CLAVE)
+            return
+        entrada = filedialog.askopenfilename(title="Archivo a firmar")
+        if not entrada:
+            return
+        salida = filedialog.asksaveasfilename(
+            title="Guardar firma",
+            initialfile=Path(entrada).name + ".sig",
+            defaultextension=".sig",
+        )
+        if not salida:
+            return
+        if Path(entrada).resolve() == Path(salida).resolve():
+            messagebox.showwarning("Atencion", "El archivo de salida debe ser distinto del de entrada.")
+            return
+        priv = self.current_priv
+
+        def trabajo():
+            m_hash = sha256_file(entrada)
+            firma = sign_hash(m_hash, priv)
+            # Hexadecimal, igual que 'cli.py sign --out': la CLI puede verificarla.
+            Path(salida).write_text(firma.hex(), encoding="utf-8")
+            return m_hash.hex()
+
+        def al_terminar(estado, valor):
+            if estado == "ok":
+                messagebox.showinfo("Firma", f"Archivo firmado.\nSHA-256: {valor}\nFirma guardada en:\n{salida}")
+            else:
+                messagebox.showerror("Error al Firmar", f"No se pudo firmar el archivo: {valor}")
+
+        self._en_hilo(self.btn_sign_file, self.progress_sign, trabajo, al_terminar)
 
     # --------------------------------------------------------------------------
     # PESTANA 5: VERIFICACION Y PRUEBAS DE ATAQUE

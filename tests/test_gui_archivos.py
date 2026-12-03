@@ -6,7 +6,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from src.rsa import generate_keypair, encrypt_file_blocks, decrypt_file_blocks
+from src.rsa import generate_keypair, encrypt_file_blocks, decrypt_file_blocks, verify_hash
+from src.sha256 import sha256, sha256_file
 
 
 class TestGuiArchivos(unittest.TestCase):
@@ -115,6 +116,36 @@ class TestGuiArchivos(unittest.TestCase):
         error.assert_called_once_with("Error de Descifrado", "decryption error")
         info.assert_not_called()
         self.assertFalse(salida.exists())          # no se escribe nada si falla
+
+    # ---------------------------------------------------------------- Fase 3
+    def test_firmar_archivo_sin_clave(self):
+        info, error, aviso = self._ejecutar(self.app._firmar_archivo, self.app.btn_sign_file, "x", "y")
+        aviso.assert_called_once_with("Atencion", self.gui.SIN_CLAVE)
+        info.assert_not_called()
+
+    def test_firmar_archivo_sig_hex_valida(self):
+        self.app.current_priv = self.priv
+        documento = self.tmp / "contrato.pdf"
+        firma_ruta = self.tmp / "contrato.pdf.sig"
+        documento.write_bytes(b"%PDF-1.4 contenido de prueba" * 100)
+
+        info, error, aviso = self._ejecutar(self.app._firmar_archivo, self.app.btn_sign_file,
+                                            str(documento), str(firma_ruta))
+        error.assert_not_called()
+        info.assert_called_once()
+        # El .sig es texto hexadecimal, el mismo formato que 'cli.py sign --out'.
+        firma = bytes.fromhex(firma_ruta.read_text(encoding="utf-8"))
+        self.assertTrue(verify_hash(sha256_file(documento), firma, self.pub))
+        self.assertFalse(verify_hash(sha256(b"otro documento"), firma, self.pub))
+
+    def test_firmar_archivo_inexistente_muestra_error(self):
+        self.app.current_priv = self.priv
+        firma_ruta = self.tmp / "x.sig"
+        info, error, aviso = self._ejecutar(self.app._firmar_archivo, self.app.btn_sign_file,
+                                            str(self.tmp / "no_existe.bin"), str(firma_ruta))
+        error.assert_called_once()
+        info.assert_not_called()
+        self.assertFalse(firma_ruta.exists())
 
 
 if __name__ == "__main__":
