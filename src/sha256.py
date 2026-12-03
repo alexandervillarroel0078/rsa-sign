@@ -81,8 +81,10 @@ def _pad(data: bytes) -> bytes:
     congruente con 448 mod 512 bits (56 mod 64 bytes) y finalmente la
     longitud original del mensaje en bits como entero big-endian de 64 bits.
     """
+    # Mascarar la longitud a 64 bits segun especificacion FIPS 180-4
     bit_len = (len(data) * 8) & 0xFFFFFFFFFFFFFFFF
     padded = bytearray(data)
+    # Anadir el bit '1' seguido de siete bits '0' (byte 0x80)
     padded.append(0x80)
     # Ceros hasta dejar exactamente 8 bytes libres al final del bloque.
     padded.extend(b"\x00" * ((56 - len(padded) % 64) % 64))
@@ -130,9 +132,11 @@ def sha256(data: bytes) -> bytes:
     :param data: mensaje de entrada en bytes.
     :return: resumen de 32 bytes.
     """
+    # Validar tipo de entrada antes de inicializar el estado H0
     if not isinstance(data, (bytes, bytearray)):
         raise TypeError("data debe ser bytes")
 
+    # Copiar los 8 registros iniciales H0 para no mutar la tupla constante
     state = list(H0)
     padded = _pad(bytes(data))
     # Procesamiento bloque por bloque (512 bits = 64 bytes).
