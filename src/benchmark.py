@@ -98,9 +98,11 @@ def calculate_stats(times: Sequence[float], operation: str, bits: int) -> OpStat
     if n == 0:
         raise ValueError("La lista de tiempos no puede estar vacia.")
 
+    # Calculo de la media aritmetica y desviacion estandar muestral (ddof=1)
     mean = sum(times) / n
     variance = sum((x - mean) ** 2 for x in times) / (n - 1) if n > 1 else 0.0
     std = math.sqrt(variance)
+    # Tiempos extremos y rendimiento promedio en operaciones por segundo
     min_t = min(times)
     max_t = max(times)
     ops_sec = (1.0 / mean) if mean > 0 else float("inf")
@@ -150,6 +152,7 @@ def run_benchmark_for_bits(
     :param progress_callback: Funcion opcional para reportar avance.
     :return: Diccionario con {operacion: OpStats}.
     """
+    # Validar tamano minimo requerido por OAEP con SHA-256 (k >= 2*32 + 2 = 66 bytes)
     if bits < 528:
         raise ValueError(
             f"Tamano de clave {bits} bits insuficiente para OAEP-SHA256 "
@@ -239,6 +242,7 @@ def run_full_benchmark(
     """
     results: dict[int, dict[str, OpStats]] = {}
 
+    # Recorre cada longitud de clave solicitada usando iteraciones personalizadas o por defecto
     for bits in bits_list:
         iters = 3
         if custom_iterations and bits in custom_iterations:
