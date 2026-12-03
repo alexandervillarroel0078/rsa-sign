@@ -11,6 +11,7 @@ __pycache__/
 clave_*
 test_keys/
 *_test_key*
+PruebaArchivos/
 PruebaGuiInterfaz/
 
 # Archivos de trabajo del equipo (no entregables)
