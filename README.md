@@ -69,7 +69,8 @@ python cli.py keygen --bits 2048 --pub clave_publica.json --priv clave_privada.j
 python cli.py sign   --key clave_privada.json --file contrato.txt --out contrato.sig
 python cli.py verify --key clave_publica.json --file contrato.txt --sig-file contrato.sig
 
-# Cifrar y descifrar con RSA-OAEP (máximo k - 66 bytes: 190 bytes con 2048 bits)
+# Cifrar y descifrar un mensaje corto con RSA-OAEP, en un solo bloque
+# (máximo k - 66 bytes: 190 bytes con 2048 bits). Para archivos, ver "Archivos" abajo.
 python cli.py encrypt --key clave_publica.json --msg "mensaje secreto" --out mensaje.hex
 python cli.py decrypt --key clave_privada.json --file mensaje.hex
 
@@ -82,6 +83,53 @@ python cli.py demo-ataque e1             # firma falsa con e = 1: rechazada
 python cli.py demo-ataque oraculo        # OAEP: un único mensaje de error
 python cli.py demo-ataque timing         # con/sin CRT y dependencia del exponente
 ```
+
+### Archivos (cualquier tipo: PDF, JPG, ZIP...)
+
+```bash
+# Cifrar y descifrar un archivo binario (sin hexadecimal; muestra "Bloque X de N" y el tiempo)
+python cli.py encrypt-file --key clave_publica.json --in contrato.pdf     --out contrato.pdf.enc
+python cli.py decrypt-file --key clave_privada.json --in contrato.pdf.enc --out contrato_descifrado.pdf
+
+# Firmar y verificar un archivo (se resume con SHA-256 leyéndolo por bloques)
+python cli.py sign   --key clave_privada.json --file contrato.pdf --out contrato.pdf.sig
+python cli.py verify --key clave_publica.json --file contrato.pdf --sig-file contrato.pdf.sig
+
+# Copia con exactamente 1 bit invertido (byte = bit // 8, bit dentro del byte = bit % 8)
+python cli.py corrupt-file --in contrato.pdf.enc --out contrato_malo.enc --bit 100
+python cli.py decrypt-file --key clave_privada.json --in contrato_malo.enc --out x.pdf    # decryption error
+python cli.py corrupt-file --in contrato.pdf --out contrato_alterado.pdf --bit 8000
+python cli.py verify --key clave_publica.json --file contrato_alterado.pdf --sig-file contrato.pdf.sig   # FALLIDA
+```
+
+Si el descifrado falla (archivo alterado o clave equivocada) se informa `decryption error` y
+**no** se crea el archivo de salida. Para comprobar que el descifrado es idéntico al original
+en Windows: `Get-FileHash contrato.pdf; Get-FileHash contrato_descifrado.pdf`.
+
+**Formato del archivo cifrado** (`encrypt_file_blocks` / `decrypt_file_blocks` en `src/rsa.py`):
+
+```
+[cabecera: 8 bytes = tamaño original][bloque 0: k bytes][bloque 1: k bytes] ... [bloque N-1]
+```
+
+- Cada bloque admite hasta `k - 2·32 - 2` bytes del archivo (**190 bytes con 2048 bits**,
+  `k = 256`) y se cifra con RSA-OAEP-SHA256, por lo que siempre ocupa `k` bytes. El archivo
+  cifrado ocupa alrededor de un **35 % más** que el original (256 / 190).
+- La **etiqueta OAEP** de cada bloque es `cabecera || número de bloque (4 bytes)`. Al descifrar
+  se exige la etiqueta de la posición que ocupa el bloque, así que se detectan bloques
+  **movidos, duplicados o quitados** y una cabecera alterada.
+- Un archivo vacío produce solo la cabecera (0 bloques).
+
+**Tiempos medidos** (2048 bits, Python puro):
+
+| Archivo | Cifrar | Descifrar |
+| :--- | :--- | :--- |
+| 9,5 KB | ~0,2 s | ~0,7 s |
+| 45 KB | ~0,7 s | ~3 s |
+| 200 KB | ~3 s | ~13 s |
+
+Descifrar es más lento porque cada bloque necesita una operación con la clave privada
+(`c^d mod n`, con CRT y blinding), mientras que cifrar usa `e = 65537`.
 
 Al generar o cargar una clave pública se muestra su **huella SHA-256** (de `n || e`),
 para comprobar por un canal aparte que ambas partes tienen la misma clave.
@@ -166,7 +214,7 @@ Resultados medidos: [BENCHMARK_RESULTADOS.md](BENCHMARK_RESULTADOS.md).
 | `src/oaep.py` | MGF1-SHA256 y relleno OAEP (RFC 8017) con decodificación sin salidas tempranas. |
 | `src/pss.py` | Relleno de firma EMSA-PSS-SHA256 (RFC 8017). |
 | `src/kdf_mac.py` | HMAC-SHA256 (RFC 2104/4231), PBKDF2-HMAC-SHA256 (RFC 8018) y cifrado autenticado de la clave privada. |
-| `src/rsa.py` | Generación de claves (`RSAPrivateKey` con CRT), operación privada con CRT y blinding, validación de claves públicas, huella, cifrado/descifrado OAEP, firma/verificación PSS, persistencia en JSON (cifrada), RSA textbook (solo demostración). |
+| `src/rsa.py` | Generación de claves (`RSAPrivateKey` con CRT), operación privada con CRT y blinding, validación de claves públicas, huella, cifrado/descifrado OAEP, cifrado de archivos por bloques OAEP, firma/verificación PSS, persistencia en JSON (cifrada), RSA textbook (solo demostración). |
 | `src/attacks.py` | Ataque de Fermat, clave débil, alteración de 1 bit y demostraciones (maleabilidad, e pequeño, e = 1, oráculo OAEP). |
 | `src/cli.py`, `src/gui.py` | Interfaces de línea de comandos y gráfica. |
 | `src/benchmark.py` | Medición de rendimiento y generación del informe. |
@@ -183,6 +231,8 @@ Resultados medidos: [BENCHMARK_RESULTADOS.md](BENCHMARK_RESULTADOS.md).
 - **e = 65537** y `d = e⁻¹ mod φ(n)` con el algoritmo extendido de Euclides.
 - **OAEP-SHA256** para cifrar (aleatorio y no maleable) y **PSS-SHA256** con salt de 32 bytes
   para firmar (RFC 8017). El RSA "textbook" se conserva solo para demostrar sus ataques.
+- **Archivos por bloques OAEP**: el archivo se parte en trozos de `k - 66` bytes, cada uno
+  cifrado con OAEP y con la etiqueta `cabecera || número de bloque` (ver Archivos).
 - **Zero-Trust**: toda clave pública se valida antes de usarse (`n` impar, `e` impar con
   `3 ≤ e < n`, `n ≥ 1024` bits). Esto bloquea, por ejemplo, la falsificación de firmas con
   `e = 1`.
@@ -222,7 +272,12 @@ Resultados medidos: [BENCHMARK_RESULTADOS.md](BENCHMARK_RESULTADOS.md).
   contraseña de tkinter como `str`, que tampoco se puede borrar.
 - **Clave antigua `{n, d}`**: se acepta, pero sin CRT; el blinding solo se activa si se
   comprueba que `e = 65537` corresponde a `d`.
-- **OAEP** cifra mensajes cortos (como máximo `k - 66` bytes). No hay modo híbrido.
+- **Cifrado de archivos grandes**: cada bloque OAEP admite como máximo `k - 66` bytes, así que
+  un archivo se cifra con una operación RSA por cada 190 bytes (con 2048 bits). Es lento
+  (descifrar 200 KB tarda unos 13 s) y aumenta el tamaño un 35 %. Para archivos grandes lo
+  apropiado es el **modo híbrido** (RSA cifra solo una clave de sesión aleatoria y los datos
+  se cifran con un algoritmo simétrico); aquí se eligió el cifrado por bloques por
+  simplicidad, para que cada paso use solo las piezas ya implementadas y sea fácil de explicar.
 
 ## Mejoras futuras
 

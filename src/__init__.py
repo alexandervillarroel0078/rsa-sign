@@ -27,8 +27,10 @@ from .rsa import (
     RSAPrivateKey,
     rsa_private_op,
     decrypt,
+    decrypt_file_blocks,
     decrypt_oaep,
     encrypt,
+    encrypt_file_blocks,
     encrypt_oaep,
     generate_keypair,
     is_encrypted_key_file,
@@ -60,6 +62,6 @@ __all__ = [
     "E_DEFAULT", "MIN_PUBLIC_BITS", "LegacyKeyFormatWarning", "RSAPrivateKey", "rsa_private_op", "decrypt", "decrypt_oaep", "encrypt", "encrypt_oaep",
     "generate_keypair", "load_private_key", "load_public_key", "public_key_fingerprint",
     "save_private_key", "save_public_key", "sign", "sign_hash", "validate_public_key",
-    "verify", "verify_hash",
+    "verify", "verify_hash", "encrypt_file_blocks", "decrypt_file_blocks",
     "corrupt_bit", "fermat_attack_rsa", "fermat_factor", "generate_weak_fermat_key",
 ]

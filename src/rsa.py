@@ -511,6 +511,89 @@ def decrypt_oaep(ct: bytes, private: tuple[int, int], label: bytes = b"") -> byt
     return oaep_decode(em, k, label)
 
 
+# ------------------------------------------------------------------------------
+# Cifrado de ARCHIVOS por bloques con RSA-OAEP
+#
+# Formato:  [cabecera: 8 bytes = longitud original L] [bloque 0: k bytes] ... [bloque N-1]
+# Cada bloque es encrypt_oaep de hasta k - 2*32 - 2 bytes del archivo (190 con 2048 bits).
+# La etiqueta OAEP de cada bloque es cabecera || numero de bloque (4 bytes), asi que
+# intercambiar, duplicar o quitar bloques, o alterar la cabecera, hace fallar el descifrado.
+# ------------------------------------------------------------------------------
+TAM_CABECERA: int = 8
+
+
+def _etiqueta_bloque(cabecera: bytes, i: int) -> bytes:
+    """Etiqueta OAEP del bloque i: cabecera (8 bytes) || i (4 bytes, big-endian)."""
+    return cabecera + i.to_bytes(4, "big")
+
+
+def encrypt_file_blocks(data: bytes, public: tuple[int, int], progreso=None) -> bytes:
+    """
+    Cifra datos de cualquier tamano (archivo binario) partiendolos en bloques OAEP.
+
+    :param data: Contenido del archivo en bytes (puede estar vacio).
+    :param public: Clave publica (n, e).
+    :param progreso: Funcion opcional progreso(bloque_actual, total_bloques).
+    :return: cabecera (8 bytes) || bloques cifrados de k bytes cada uno.
+    """
+    if not isinstance(data, (bytes, bytearray)):
+        raise TypeError("data debe ser de tipo bytes o bytearray.")
+    n, _ = validate_public_key(public)
+    k = (n.bit_length() + 7) // 8                   # bytes del modulo (256 con 2048 bits)
+    tam_bloque = k - 2 * 32 - 2                     # maximo por bloque OAEP-SHA256 (190)
+    cabecera = len(data).to_bytes(TAM_CABECERA, "big")
+    total = (len(data) + tam_bloque - 1) // tam_bloque   # division redondeando hacia arriba
+
+    salida = bytearray(cabecera)
+    for i in range(total):
+        trozo = data[i * tam_bloque:(i + 1) * tam_bloque]
+        salida += encrypt_oaep(trozo, public, label=_etiqueta_bloque(cabecera, i))
+        if progreso:
+            progreso(i + 1, total)
+    return bytes(salida)
+
+
+def decrypt_file_blocks(data: bytes, private: tuple[int, int], progreso=None) -> bytes:
+    """
+    Descifra lo producido por encrypt_file_blocks.
+
+    Cualquier fallo (longitud, cabecera, bloque alterado, movido o de otra clave) lanza
+    el MISMO ValueError("decryption error"), igual que decrypt_oaep.
+
+    :param data: cabecera || bloques cifrados.
+    :param private: Clave privada.
+    :param progreso: Funcion opcional progreso(bloque_actual, total_bloques).
+    :return: Contenido original del archivo.
+    """
+    if not isinstance(data, (bytes, bytearray)):
+        raise TypeError("data debe ser de tipo bytes o bytearray.")
+    n, _ = _validate_private_key(private)
+    k = (n.bit_length() + 7) // 8
+    tam_bloque = k - 2 * 32 - 2
+
+    # Debe haber cabecera y despues solo bloques completos de k bytes.
+    if len(data) < TAM_CABECERA or (len(data) - TAM_CABECERA) % k != 0:
+        raise ValueError(DECRYPTION_ERROR)
+    cabecera = bytes(data[:TAM_CABECERA])
+    longitud = int.from_bytes(cabecera, "big")
+    total = (len(data) - TAM_CABECERA) // k
+    # El numero de bloques debe corresponder a la longitud anunciada.
+    if total != (longitud + tam_bloque - 1) // tam_bloque:
+        raise ValueError(DECRYPTION_ERROR)
+
+    salida = bytearray()
+    for i in range(total):
+        inicio = TAM_CABECERA + i * k
+        bloque = bytes(data[inicio:inicio + k])
+        salida += decrypt_oaep(bloque, private, label=_etiqueta_bloque(cabecera, i))
+        if progreso:
+            progreso(i + 1, total)
+
+    if len(salida) != longitud:
+        raise ValueError(DECRYPTION_ERROR)
+    return bytes(salida)
+
+
 def sign(msg: bytes, private: tuple[int, int], salt_len: int = 32) -> bytes:
     """
     Firma un mensaje utilizando el esquema RSA-PSS con SHA-256 (RFC 8017).
