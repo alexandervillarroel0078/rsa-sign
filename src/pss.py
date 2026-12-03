@@ -34,6 +34,7 @@ def emsa_pss_encode(m_hash: bytes, em_bits: int, salt_len: int = 32) -> bytes:
     :raises TypeError: Si los parametros no tienen los tipos esperados.
     :raises ValueError: Si el modulo es insuficiente o los valores son invalidos.
     """
+    # Validaciones de tipo y rango para evitar entradas malformadas en codificacion PSS
     if not isinstance(m_hash, (bytes, bytearray)):
         raise TypeError("m_hash debe ser de tipo bytes o bytearray.")
     if len(m_hash) != HLEN_PSS:
@@ -94,6 +95,7 @@ def emsa_pss_verify(m_hash: bytes, em: bytes, em_bits: int, salt_len: int = 32) 
     :param salt_len: Longitud esperada del salt en bytes (por defecto 32).
     :return: True si la codificacion es consistente y valida, False en caso contrario.
     """
+    # Validacion defensiva de parametros antes de procesar el bloque EM
     if not isinstance(m_hash, (bytes, bytearray)) or len(m_hash) != HLEN_PSS:
         return False
     if not isinstance(em, (bytes, bytearray)):
