@@ -42,6 +42,7 @@ def mgf1(seed: bytes, length: int) -> bytes:
     if length > MGF1_MAX_LEN:
         raise ValueError("length excede el limite maximo para MGF1 con SHA-256.")
 
+    # Caso borde: una mascara de longitud cero no requiere bloques hash
     if length == 0:
         return b""
 
@@ -80,6 +81,7 @@ def oaep_encode(msg: bytes, k: int, label: bytes = b"") -> bytes:
             f"k={k} insuficiente para OAEP con SHA-256: requiere al menos {2 * HLEN + 2} bytes."
         )
 
+    # Capacidad util maxima = k - 2*hLen - 2 (reserva para 0x00, seed, lHash y 0x01)
     max_msg_len = k - 2 * HLEN - 2
     if len(msg) > max_msg_len:
         raise ValueError(
