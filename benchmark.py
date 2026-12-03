@@ -11,8 +11,10 @@ Uso:
     python benchmark.py --markdown --output-md BENCHMARK_RESULTADOS.md
 """
 
+# Importa el punto de entrada principal desde el paquete src
 import sys
 from src.benchmark import main
 
+# Ejecuta el benchmark y devuelve el codigo de salida del proceso al sistema
 if __name__ == "__main__":
     sys.exit(main())
