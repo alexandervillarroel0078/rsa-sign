@@ -26,6 +26,7 @@ class TestBenchmarkStats(unittest.TestCase):
 
     def test_calculate_stats_valores_conocidos(self):
         """Verifica media, min, max, std y ops/s para una serie conocida."""
+        # Serie simetrica de 3 mediciones en segundos (10 ms, 20 ms y 30 ms)
         muestras = [0.010, 0.020, 0.030]
         stats = calculate_stats(muestras, "TestOp", 1024)
 
@@ -70,6 +71,7 @@ class TestBenchmarkExecution(unittest.TestCase):
 
     def test_run_benchmark_for_bits_1024(self):
         """Ejecuta el flujo completo para 1024 bits (1 iteracion) y valida metricas."""
+        # Se usa 1024 bits con 1 iteracion para verificar el flujo real en pocos milisegundos
         res = run_benchmark_for_bits(bits=1024, iterations=1)
 
         operaciones_esperadas = {
@@ -115,6 +117,7 @@ class TestBenchmarkExecution(unittest.TestCase):
 
     def test_export_results_json(self):
         """Valida que la exportacion JSON escriba un archivo valido con los datos."""
+        # Datos simulados para validar serializacion sin esperar generacion real de claves
         mock_results = {
             1024: {
                 "Generacion Claves": OpStats("Generacion Claves", 1024, 1, 0.35, 0.0, 0.35, 0.35, 2.8),
