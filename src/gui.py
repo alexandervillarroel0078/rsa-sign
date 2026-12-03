@@ -25,6 +25,7 @@ from .rsa import (
     is_encrypted_key_file,
     encrypt_oaep,
     decrypt_oaep,
+    encrypt_file_blocks,
     sign,
     verify,
     public_key_fingerprint,
@@ -47,6 +48,9 @@ KEY_SIZES = [1024, 2048, 3072, 4096]
 # Archivo con los integrantes (uno por linea, '#' = comentario) en la raiz.
 AUTORES_PATH = Path(__file__).resolve().parent.parent / "AUTORES"
 AUTOR_POR_DEFECTO = "<<COMPLETAR>>"
+
+# Aviso de los botones de archivo cuando no hay clave en memoria.
+SIN_CLAVE = "Genera o carga una clave en la pestaña 1"
 
 
 def leer_autores() -> list:
@@ -136,6 +140,33 @@ class RSAGuiApp:
         self._init_tab3()
         self._init_tab4()
         self._init_tab5()
+
+    def _en_hilo(self, boton, barra, trabajo, al_terminar):
+        """
+        Ejecuta trabajo() en un hilo aparte (mismo patron que _generar_claves).
+        El hilo solo guarda el resultado; el hilo principal lo revisa con after()
+        y llama a al_terminar(estado, valor), con estado "ok" o "error".
+        """
+        boton.state(["disabled"])
+        barra.start(12)
+        resultado = []
+
+        def hilo():
+            try:
+                resultado.append(("ok", trabajo()))
+            except Exception as err:  # se reporta en el hilo principal
+                resultado.append(("error", err))
+
+        def revisar():
+            if not resultado:
+                self.root.after(100, revisar)
+                return
+            barra.stop()
+            boton.state(["!disabled"])
+            al_terminar(*resultado[0])
+
+        threading.Thread(target=hilo, daemon=True).start()
+        self.root.after(100, revisar)
 
     # --------------------------------------------------------------------------
     # PESTANA 1: GENERACION Y GESTION DE CLAVES
@@ -341,6 +372,13 @@ class RSAGuiApp:
         self.txt_enc_out = scrolledtext.ScrolledText(f_res, wrap="char", height=10)
         self.txt_enc_out.pack(fill="both", expand=True, padx=5, pady=5)
 
+        f_arch = ttk.LabelFrame(self.tab2, text="Cifrar un Archivo (bloques OAEP)")
+        f_arch.pack(fill="x", padx=10, pady=5)
+        self.btn_enc_file = ttk.Button(f_arch, text="Cifrar archivo...", command=self._cifrar_archivo)
+        self.btn_enc_file.pack(side="left", padx=5, pady=5)
+        self.progress_enc = ttk.Progressbar(f_arch, mode="indeterminate", length=90)
+        self.progress_enc.pack(side="left", padx=5, pady=5)
+
     def _cifrar_oaep(self):
         if not self.current_pub:
             messagebox.showwarning("Atencion", "Primero genera o carga una Clave Publica en la Pestana 1.")
@@ -359,6 +397,38 @@ class RSAGuiApp:
             self.txt_enc_out.insert("end", c.hex())
         except Exception as e:
             messagebox.showerror("Error de Cifrado", str(e))
+
+    def _cifrar_archivo(self):
+        if not self.current_pub:
+            messagebox.showwarning("Atencion", SIN_CLAVE)
+            return
+        entrada = filedialog.askopenfilename(title="Archivo a cifrar")
+        if not entrada:
+            return
+        salida = filedialog.asksaveasfilename(
+            title="Guardar archivo cifrado",
+            initialfile=Path(entrada).name + ".enc",
+            defaultextension=".enc",
+        )
+        if not salida:
+            return
+        if Path(entrada).resolve() == Path(salida).resolve():
+            messagebox.showwarning("Atencion", "El archivo de salida debe ser distinto del de entrada.")
+            return
+        pub = self.current_pub
+
+        def trabajo():
+            datos = Path(entrada).read_bytes()
+            Path(salida).write_bytes(encrypt_file_blocks(datos, pub))
+            return len(datos)
+
+        def al_terminar(estado, valor):
+            if estado == "ok":
+                messagebox.showinfo("Cifrado", f"Archivo cifrado ({valor} bytes) guardado en:\n{salida}")
+            else:
+                messagebox.showerror("Error de Cifrado", f"No se pudo cifrar el archivo: {valor}")
+
+        self._en_hilo(self.btn_enc_file, self.progress_enc, trabajo, al_terminar)
 
     # --------------------------------------------------------------------------
     # PESTANA 3: DESCIFRADO RSA-OAEP
