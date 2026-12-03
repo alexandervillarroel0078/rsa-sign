@@ -25,8 +25,12 @@ from .rsa import (
     is_encrypted_key_file,
     encrypt_oaep,
     decrypt_oaep,
+    encrypt_file_blocks,
+    decrypt_file_blocks,
     sign,
     verify,
+    sign_hash,
+    verify_hash,
     public_key_fingerprint,
 )
 from .attacks import (
@@ -34,7 +38,7 @@ from .attacks import (
     generate_weak_fermat_key,
     corrupt_bit,
 )
-from .sha256 import sha256_hex
+from .sha256 import sha256_hex, sha256_file
 from . import kdf_mac
 
 # rsa.save_*_key / load_*_key usan JSON con n, e, d en hexadecimal (no PEM).
@@ -47,6 +51,9 @@ KEY_SIZES = [1024, 2048, 3072, 4096]
 # Archivo con los integrantes (uno por linea, '#' = comentario) en la raiz.
 AUTORES_PATH = Path(__file__).resolve().parent.parent / "AUTORES"
 AUTOR_POR_DEFECTO = "<<COMPLETAR>>"
+
+# Aviso de los botones de archivo cuando no hay clave en memoria.
+SIN_CLAVE = "Genera o carga una clave en la pestaña 1"
 
 
 def leer_autores() -> list:
@@ -136,6 +143,33 @@ class RSAGuiApp:
         self._init_tab3()
         self._init_tab4()
         self._init_tab5()
+
+    def _en_hilo(self, boton, barra, trabajo, al_terminar):
+        """
+        Ejecuta trabajo() en un hilo aparte (mismo patron que _generar_claves).
+        El hilo solo guarda el resultado; el hilo principal lo revisa con after()
+        y llama a al_terminar(estado, valor), con estado "ok" o "error".
+        """
+        boton.state(["disabled"])
+        barra.start(12)
+        resultado = []
+
+        def hilo():
+            try:
+                resultado.append(("ok", trabajo()))
+            except Exception as err:  # se reporta en el hilo principal
+                resultado.append(("error", err))
+
+        def revisar():
+            if not resultado:
+                self.root.after(100, revisar)
+                return
+            barra.stop()
+            boton.state(["!disabled"])
+            al_terminar(*resultado[0])
+
+        threading.Thread(target=hilo, daemon=True).start()
+        self.root.after(100, revisar)
 
     # --------------------------------------------------------------------------
     # PESTANA 1: GENERACION Y GESTION DE CLAVES
@@ -341,6 +375,13 @@ class RSAGuiApp:
         self.txt_enc_out = scrolledtext.ScrolledText(f_res, wrap="char", height=10)
         self.txt_enc_out.pack(fill="both", expand=True, padx=5, pady=5)
 
+        f_arch = ttk.LabelFrame(self.tab2, text="Cifrar un Archivo (bloques OAEP)")
+        f_arch.pack(fill="x", padx=10, pady=5)
+        self.btn_enc_file = ttk.Button(f_arch, text="Cifrar archivo...", command=self._cifrar_archivo)
+        self.btn_enc_file.pack(side="left", padx=5, pady=5)
+        self.progress_enc = ttk.Progressbar(f_arch, mode="indeterminate", length=90)
+        self.progress_enc.pack(side="left", padx=5, pady=5)
+
     def _cifrar_oaep(self):
         if not self.current_pub:
             messagebox.showwarning("Atencion", "Primero genera o carga una Clave Publica en la Pestana 1.")
@@ -359,6 +400,38 @@ class RSAGuiApp:
             self.txt_enc_out.insert("end", c.hex())
         except Exception as e:
             messagebox.showerror("Error de Cifrado", str(e))
+
+    def _cifrar_archivo(self):
+        if not self.current_pub:
+            messagebox.showwarning("Atencion", SIN_CLAVE)
+            return
+        entrada = filedialog.askopenfilename(title="Archivo a cifrar")
+        if not entrada:
+            return
+        salida = filedialog.asksaveasfilename(
+            title="Guardar archivo cifrado",
+            initialfile=Path(entrada).name + ".enc",
+            defaultextension=".enc",
+        )
+        if not salida:
+            return
+        if Path(entrada).resolve() == Path(salida).resolve():
+            messagebox.showwarning("Atencion", "El archivo de salida debe ser distinto del de entrada.")
+            return
+        pub = self.current_pub
+
+        def trabajo():
+            datos = Path(entrada).read_bytes()
+            Path(salida).write_bytes(encrypt_file_blocks(datos, pub))
+            return len(datos)
+
+        def al_terminar(estado, valor):
+            if estado == "ok":
+                messagebox.showinfo("Cifrado", f"Archivo cifrado ({valor} bytes) guardado en:\n{salida}")
+            else:
+                messagebox.showerror("Error de Cifrado", f"No se pudo cifrar el archivo: {valor}")
+
+        self._en_hilo(self.btn_enc_file, self.progress_enc, trabajo, al_terminar)
 
     # --------------------------------------------------------------------------
     # PESTANA 3: DESCIFRADO RSA-OAEP
@@ -382,6 +455,13 @@ class RSAGuiApp:
         f_res.pack(fill="both", expand=True, padx=10, pady=5)
         self.txt_dec_out = scrolledtext.ScrolledText(f_res, wrap="word", height=8)
         self.txt_dec_out.pack(fill="both", expand=True, padx=5, pady=5)
+
+        f_arch = ttk.LabelFrame(self.tab3, text="Descifrar un Archivo (.enc)")
+        f_arch.pack(fill="x", padx=10, pady=5)
+        self.btn_dec_file = ttk.Button(f_arch, text="Descifrar archivo...", command=self._descifrar_archivo)
+        self.btn_dec_file.pack(side="left", padx=5, pady=5)
+        self.progress_dec = ttk.Progressbar(f_arch, mode="indeterminate", length=90)
+        self.progress_dec.pack(side="left", padx=5, pady=5)
 
     def _descifrar_oaep(self):
         if not self.current_priv:
@@ -407,6 +487,44 @@ class RSAGuiApp:
             # Mensaje unico y fijo: no se revela la causa (evita oraculo de relleno).
             messagebox.showerror("Error de Descifrado", "decryption error")
 
+    def _descifrar_archivo(self):
+        if not self.current_priv:
+            messagebox.showwarning("Atencion", SIN_CLAVE)
+            return
+        entrada = filedialog.askopenfilename(
+            title="Archivo cifrado a descifrar",
+            filetypes=[("Archivos cifrados", "*.enc"), ("Todos", "*.*")],
+        )
+        if not entrada:
+            return
+        salida = filedialog.asksaveasfilename(
+            title="Guardar archivo descifrado",
+            initialfile=Path(entrada).stem,   # "datos.bin.enc" -> "datos.bin"
+        )
+        if not salida:
+            return
+        if Path(entrada).resolve() == Path(salida).resolve():
+            messagebox.showwarning("Atencion", "El archivo de salida debe ser distinto del de entrada.")
+            return
+        priv = self.current_priv
+
+        def trabajo():
+            datos = Path(entrada).read_bytes()
+            plano = decrypt_file_blocks(datos, priv)
+            Path(salida).write_bytes(plano)
+            return len(plano)
+
+        def al_terminar(estado, valor):
+            if estado == "ok":
+                messagebox.showinfo("Descifrado", f"Archivo descifrado ({valor} bytes) guardado en:\n{salida}")
+            elif isinstance(valor, ValueError):
+                # Mensaje unico y fijo: no se revela la causa (evita oraculo de relleno).
+                messagebox.showerror("Error de Descifrado", "decryption error")
+            else:
+                messagebox.showerror("Error de Descifrado", f"No se pudo descifrar el archivo: {valor}")
+
+        self._en_hilo(self.btn_dec_file, self.progress_dec, trabajo, al_terminar)
+
     # --------------------------------------------------------------------------
     # PESTANA 4: FIRMA DIGITAL RSA-PSS
     # --------------------------------------------------------------------------
@@ -421,6 +539,10 @@ class RSAGuiApp:
         f_btn.pack(fill="x", padx=10, pady=5)
         btn_firmar = ttk.Button(f_btn, text="Generar Firma Digital RSA-PSS", command=self._firmar_pss)
         btn_firmar.pack(side="left", padx=5)
+        self.btn_sign_file = ttk.Button(f_btn, text="Firmar archivo...", command=self._firmar_archivo)
+        self.btn_sign_file.pack(side="left", padx=5)
+        self.progress_sign = ttk.Progressbar(f_btn, mode="indeterminate", length=90)
+        self.progress_sign.pack(side="left", padx=5)
 
         f_res = ttk.LabelFrame(self.tab4, text="Detalles de la Firma Digital")
         f_res.pack(fill="both", expand=True, padx=10, pady=5)
@@ -453,6 +575,40 @@ class RSAGuiApp:
         except Exception as e:
             messagebox.showerror("Error al Firmar", str(e))
 
+    def _firmar_archivo(self):
+        if not self.current_priv:
+            messagebox.showwarning("Atencion", SIN_CLAVE)
+            return
+        entrada = filedialog.askopenfilename(title="Archivo a firmar")
+        if not entrada:
+            return
+        salida = filedialog.asksaveasfilename(
+            title="Guardar firma",
+            initialfile=Path(entrada).name + ".sig",
+            defaultextension=".sig",
+        )
+        if not salida:
+            return
+        if Path(entrada).resolve() == Path(salida).resolve():
+            messagebox.showwarning("Atencion", "El archivo de salida debe ser distinto del de entrada.")
+            return
+        priv = self.current_priv
+
+        def trabajo():
+            m_hash = sha256_file(entrada)
+            firma = sign_hash(m_hash, priv)
+            # Hexadecimal, igual que 'cli.py sign --out': la CLI puede verificarla.
+            Path(salida).write_text(firma.hex(), encoding="utf-8")
+            return m_hash.hex()
+
+        def al_terminar(estado, valor):
+            if estado == "ok":
+                messagebox.showinfo("Firma", f"Archivo firmado.\nSHA-256: {valor}\nFirma guardada en:\n{salida}")
+            else:
+                messagebox.showerror("Error al Firmar", f"No se pudo firmar el archivo: {valor}")
+
+        self._en_hilo(self.btn_sign_file, self.progress_sign, trabajo, al_terminar)
+
     # --------------------------------------------------------------------------
     # PESTANA 5: VERIFICACION Y PRUEBAS DE ATAQUE
     # --------------------------------------------------------------------------
@@ -476,6 +632,10 @@ class RSAGuiApp:
         f_ver_btns.pack(fill="x", padx=5, pady=5)
         btn_verificar = ttk.Button(f_ver_btns, text="Verificar Firma PSS", command=self._verificar_firma)
         btn_verificar.pack(side="left", padx=5)
+        self.btn_ver_file = ttk.Button(f_ver_btns, text="Verificar archivo...", command=self._verificar_archivo)
+        self.btn_ver_file.pack(side="left", padx=5)
+        self.progress_ver = ttk.Progressbar(f_ver_btns, mode="indeterminate", length=90)
+        self.progress_ver.pack(side="left", padx=5)
 
         # Ataque 1: Alteracion de 1 bit
         f_att_bit = ttk.LabelFrame(self.tab5, text="B. Ataque por Alteracion de 1 Bit")
@@ -530,6 +690,41 @@ class RSAGuiApp:
                 messagebox.showerror("Resultado", msg_fallida)
         except Exception as e:
             messagebox.showerror("Error", str(e))
+
+    def _verificar_archivo(self):
+        if not self.current_pub:
+            messagebox.showwarning("Atencion", SIN_CLAVE)
+            return
+        archivo = filedialog.askopenfilename(title="Archivo a verificar")
+        if not archivo:
+            return
+        ruta_sig = filedialog.askopenfilename(
+            title="Firma del archivo (.sig)",
+            initialfile=Path(archivo).name + ".sig",
+            filetypes=[("Firmas", "*.sig"), ("Todos", "*.*")],
+        )
+        if not ruta_sig:
+            return
+        pub = self.current_pub
+
+        def trabajo():
+            m_hash = sha256_file(archivo)
+            texto = Path(ruta_sig).read_text(encoding="utf-8", errors="replace")
+            try:
+                firma = bytes.fromhex(texto.strip())
+            except ValueError:
+                return False  # un .sig que no es hexadecimal no puede ser una firma valida
+            return verify_hash(m_hash, firma, pub)
+
+        def al_terminar(estado, valor):
+            if estado == "error":
+                messagebox.showerror("Error", f"No se pudo verificar el archivo: {valor}")
+            elif valor:
+                messagebox.showinfo("Resultado", "[+] VERIFICACION EXITOSA:\nLa firma del archivo es AUTENTICA y no ha sido alterada.")
+            else:
+                messagebox.showerror("Resultado", "[-] VERIFICACION FALLIDA:\nLa firma es INVALIDA o el archivo fue adulterado.")
+
+        self._en_hilo(self.btn_ver_file, self.progress_ver, trabajo, al_terminar)
 
     def _alterar_bit_firma(self):
         sig_hex = self.ent_ver_sig.get().strip()

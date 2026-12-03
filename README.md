@@ -186,6 +186,28 @@ pública y su huella. Al guardarla se pide la contraseña dos veces, y al cargar
 cifrada se pide de nuevo. El nombre del texto de ejemplo se lee del archivo
 [AUTORES](AUTORES).
 
+**Botones de archivo.** Usan la clave que ya está en memoria (generada o cargada en la
+pestaña 1); si no hay, avisan "Genera o carga una clave en la pestaña 1". Cada operación corre
+en un hilo aparte con barra de progreso, y los errores se muestran en una ventana, sin traceback.
+
+| Pestaña | Botón | Clave | Qué hace |
+|---|---|---|---|
+| 2. Cifrado OAEP | Cifrar archivo... | pública | Elige el archivo y guarda `nombre.enc` (mismo formato que `encrypt-file`). |
+| 3. Descifrado OAEP | Descifrar archivo... | privada | Elige el `.enc` y guarda el original. Si falla: `decryption error` y no se crea la salida. |
+| 4. Firma PSS | Firmar archivo... | privada | Elige el archivo y guarda la firma en `nombre.sig` (hexadecimal). |
+| 5. Verificación | Verificar archivo... | pública | Pide el archivo y luego su `.sig`; responde EXITOSA o FALLIDA. |
+
+Ejemplo: en la pestaña 1 cargue `clave_privada.json`; en la pestaña 4 pulse **Firmar
+archivo...**, elija `contrato.pdf` y guarde `contrato.pdf.sig`. Luego cargue
+`clave_publica.json`; en la pestaña 5 pulse **Verificar archivo...**, elija `contrato.pdf` y
+después `contrato.pdf.sig`: debe decir VERIFICACION EXITOSA.
+
+La firma de la ventana y la de la consola son **compatibles**: ambas guardan el `.sig` en
+hexadecimal sobre el SHA-256 del archivo. Una firma hecha con **Firmar archivo...** se verifica
+con `python cli.py verify --key clave_publica.json --file contrato.pdf --sig-file contrato.pdf.sig`,
+y una hecha con `python cli.py sign --file ... --out ...` se verifica con **Verificar
+archivo...**. Lo mismo ocurre con los `.enc` de **Cifrar archivo...** y `decrypt-file`.
+
 ### Pruebas
 
 ```bash
