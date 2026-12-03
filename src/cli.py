@@ -8,6 +8,7 @@ Subcomandos:
 - sign / verify: Firma digital RSA-PSS sobre SHA-256 (archivos por streaming).
 - attack-fermat: Factorizacion de Fermat y recuperacion de clave privada (demo).
 - corrupt: Inversion de un bit en firma o criptograma (demo).
+- corrupt-file: Copia de un archivo con un bit invertido (demo de integridad).
 - demo-ataque: maleabilidad textbook, e pequeno, falsificacion con e=1, oraculo OAEP.
 
 Se puede ejecutar como:
@@ -389,6 +390,22 @@ def cmd_corrupt(args):
     print(f"[+] Alterado (bit {args.bit}): {alterado.hex()}")
 
 
+def cmd_corrupt_file(args):
+    """Copia --in en --out invirtiendo exactamente 1 bit (demo de integridad)."""
+    _comprobar_rutas(args)
+    if args.bit < 0:
+        raise CliError("--bit no puede ser negativo.")
+    datos = _leer_binario(args.entrada)
+    try:
+        alterado = corrupt_bit(datos, bit_index=args.bit)
+    except (IndexError, ValueError) as err:
+        raise CliError(str(err)) from None
+    _escribir_binario(args.out, alterado)
+    pos = args.bit // 8
+    print(f"[+] Bit {args.bit} invertido (byte {pos}: {datos[pos]:#04x} -> {alterado[pos]:#04x}).")
+    print(f"[+] Copia alterada guardada en: {args.out} ({len(alterado)} bytes)")
+
+
 def cmd_demo_ataque(args):
     if args.tipo != "timing":
         print("[!] RSA textbook / claves debiles: SOLO DEMOSTRACION, INSEGURO.")
@@ -502,6 +519,13 @@ def _construir_parser() -> argparse.ArgumentParser:
     p_corr.add_argument("--hex", type=str, required=True, help="Cadena hexadecimal")
     p_corr.add_argument("--bit", type=int, default=0, help="Indice de bit a invertir (default 0)")
 
+    # corrupt-file
+    p_corrf = subparsers.add_parser("corrupt-file", help="Copiar un archivo invirtiendo 1 bit (demo)")
+    p_corrf.add_argument("--in", dest="entrada", type=str, required=True, help="Archivo original")
+    p_corrf.add_argument("--out", type=str, required=True, help="Copia alterada")
+    p_corrf.add_argument("--bit", type=int, default=0,
+                         help="Indice del bit a invertir: byte = bit // 8, bit dentro del byte = bit %% 8 (default 0)")
+
     # demo-ataque
     p_demo = subparsers.add_parser("demo-ataque", help="Demostraciones de ataques (SOLO DEMOSTRACION)")
     p_demo.add_argument("tipo", choices=["maleabilidad", "e-pequeno", "e1", "oraculo", "timing"],
@@ -521,6 +545,7 @@ COMANDOS = {
     "verify": cmd_verify,
     "attack-fermat": cmd_attack_fermat,
     "corrupt": cmd_corrupt,
+    "corrupt-file": cmd_corrupt_file,
     "demo-ataque": cmd_demo_ataque,
 }
 

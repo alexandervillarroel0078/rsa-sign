@@ -193,6 +193,70 @@ class TestCliArchivos(unittest.TestCase):
                 self.assertIn("[-]", txt)
                 self.assertNotIn("Traceback", txt)
 
+    # --- corrupt-file -----------------------------------------------------
+    def _cifrar(self, nombre: str, tam: int) -> Path:
+        original = self.d / nombre
+        original.write_bytes(secrets.token_bytes(tam))
+        enc = self.d / (nombre + ".enc")
+        codigo, txt = _cli("encrypt-file", "--key", self.pub, "--in", str(original), "--out", str(enc))
+        self.assertEqual(codigo, 0, txt)
+        return enc
+
+    def test_corrupt_file_altera_exactamente_un_bit(self):
+        enc = self._cifrar("u.bin", 300)
+        alt = self.d / "u.alt"
+        codigo, txt = _cli("corrupt-file", "--in", str(enc), "--out", str(alt), "--bit", "100")
+        self.assertEqual(codigo, 0, txt)
+        a, b = enc.read_bytes(), alt.read_bytes()
+        self.assertEqual(len(a), len(b))
+        bits_distintos = sum(bin(x ^ y).count("1") for x, y in zip(a, b))
+        self.assertEqual(bits_distintos, 1)
+        self.assertEqual(a[12] ^ b[12], 1 << 4)  # bit 100 = byte 12, bit 4
+
+    def test_cifrado_alterado_no_descifra(self):
+        enc = self._cifrar("c.bin", 500)
+        # bit 3 -> cabecera; 8*8 + 80 -> bloque 0; ultimo bit -> ultimo bloque
+        for bit in (3, 8 * TAM_CABECERA + 80, 8 * enc.stat().st_size - 1):
+            with self.subTest(bit=bit):
+                alt, dec = self.d / f"c{bit}.alt", self.d / f"c{bit}.dec"
+                codigo, _ = _cli("corrupt-file", "--in", str(enc), "--out", str(alt), "--bit", str(bit))
+                self.assertEqual(codigo, 0)
+                codigo, txt = _cli("decrypt-file", "--key", self.priv, "--in", str(alt), "--out", str(dec))
+                self.assertEqual(codigo, 1, txt)
+                self.assertIn("decryption error", txt)
+                self.assertFalse(dec.exists())
+
+    def test_archivo_firmado_alterado_no_verifica(self):
+        original = self.d / "contrato.bin"
+        original.write_bytes(secrets.token_bytes(2000))
+        sig, alt = self.d / "contrato.sig", self.d / "contrato.alt"
+        self.assertEqual(_cli("sign", "--key", self.priv, "--file", str(original), "--out", str(sig))[0], 0)
+        self.assertEqual(_cli("verify", "--key", self.pub, "--file", str(original), "--sig-file", str(sig))[0], 0)
+        self.assertEqual(_cli("corrupt-file", "--in", str(original), "--out", str(alt), "--bit", "7")[0], 0)
+        codigo, txt = _cli("verify", "--key", self.pub, "--file", str(alt), "--sig-file", str(sig))
+        self.assertEqual(codigo, 1)
+        self.assertIn("FALLIDA", txt)
+
+    def test_corrupt_file_errores(self):
+        vacio = self.d / "vacio_corr.bin"
+        vacio.write_bytes(b"")
+        corto = self.d / "corto.bin"
+        corto.write_bytes(b"ab")  # 16 bits: 0..15
+        salida = str(self.d / "z.alt")
+        casos = [
+            ("--in", str(vacio), "--out", salida),
+            ("--in", str(corto), "--out", salida, "--bit", "16"),
+            ("--in", str(corto), "--out", salida, "--bit", "-1"),
+            ("--in", str(corto), "--out", str(corto)),
+            ("--in", str(self.d / "no_existe"), "--out", salida),
+        ]
+        for argv in casos:
+            with self.subTest(argv=argv):
+                codigo, txt = _cli("corrupt-file", *argv)
+                self.assertEqual(codigo, 1, txt)
+                self.assertNotIn("Traceback", txt)
+        self.assertEqual(corto.read_bytes(), b"ab")
+
 
 if __name__ == "__main__":
     unittest.main()
