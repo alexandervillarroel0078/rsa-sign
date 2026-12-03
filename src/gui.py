@@ -26,6 +26,7 @@ from .rsa import (
     encrypt_oaep,
     decrypt_oaep,
     encrypt_file_blocks,
+    decrypt_file_blocks,
     sign,
     verify,
     public_key_fingerprint,
@@ -453,6 +454,13 @@ class RSAGuiApp:
         self.txt_dec_out = scrolledtext.ScrolledText(f_res, wrap="word", height=8)
         self.txt_dec_out.pack(fill="both", expand=True, padx=5, pady=5)
 
+        f_arch = ttk.LabelFrame(self.tab3, text="Descifrar un Archivo (.enc)")
+        f_arch.pack(fill="x", padx=10, pady=5)
+        self.btn_dec_file = ttk.Button(f_arch, text="Descifrar archivo...", command=self._descifrar_archivo)
+        self.btn_dec_file.pack(side="left", padx=5, pady=5)
+        self.progress_dec = ttk.Progressbar(f_arch, mode="indeterminate", length=90)
+        self.progress_dec.pack(side="left", padx=5, pady=5)
+
     def _descifrar_oaep(self):
         if not self.current_priv:
             messagebox.showwarning("Atencion", "Primero genera o carga una Clave Privada en la Pestana 1.")
@@ -476,6 +484,44 @@ class RSAGuiApp:
         except ValueError:
             # Mensaje unico y fijo: no se revela la causa (evita oraculo de relleno).
             messagebox.showerror("Error de Descifrado", "decryption error")
+
+    def _descifrar_archivo(self):
+        if not self.current_priv:
+            messagebox.showwarning("Atencion", SIN_CLAVE)
+            return
+        entrada = filedialog.askopenfilename(
+            title="Archivo cifrado a descifrar",
+            filetypes=[("Archivos cifrados", "*.enc"), ("Todos", "*.*")],
+        )
+        if not entrada:
+            return
+        salida = filedialog.asksaveasfilename(
+            title="Guardar archivo descifrado",
+            initialfile=Path(entrada).stem,   # "datos.bin.enc" -> "datos.bin"
+        )
+        if not salida:
+            return
+        if Path(entrada).resolve() == Path(salida).resolve():
+            messagebox.showwarning("Atencion", "El archivo de salida debe ser distinto del de entrada.")
+            return
+        priv = self.current_priv
+
+        def trabajo():
+            datos = Path(entrada).read_bytes()
+            plano = decrypt_file_blocks(datos, priv)
+            Path(salida).write_bytes(plano)
+            return len(plano)
+
+        def al_terminar(estado, valor):
+            if estado == "ok":
+                messagebox.showinfo("Descifrado", f"Archivo descifrado ({valor} bytes) guardado en:\n{salida}")
+            elif isinstance(valor, ValueError):
+                # Mensaje unico y fijo: no se revela la causa (evita oraculo de relleno).
+                messagebox.showerror("Error de Descifrado", "decryption error")
+            else:
+                messagebox.showerror("Error de Descifrado", f"No se pudo descifrar el archivo: {valor}")
+
+        self._en_hilo(self.btn_dec_file, self.progress_dec, trabajo, al_terminar)
 
     # --------------------------------------------------------------------------
     # PESTANA 4: FIRMA DIGITAL RSA-PSS

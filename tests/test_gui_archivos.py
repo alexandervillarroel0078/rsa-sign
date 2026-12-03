@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from src.rsa import generate_keypair, decrypt_file_blocks
+from src.rsa import generate_keypair, encrypt_file_blocks, decrypt_file_blocks
 
 
 class TestGuiArchivos(unittest.TestCase):
@@ -82,6 +82,39 @@ class TestGuiArchivos(unittest.TestCase):
                                             str(self.tmp / "no_existe.bin"), str(self.tmp / "s.enc"))
         error.assert_called_once()
         info.assert_not_called()
+
+    # ---------------------------------------------------------------- Fase 2
+    def test_descifrar_archivo_sin_clave(self):
+        info, error, aviso = self._ejecutar(self.app._descifrar_archivo, self.app.btn_dec_file, "x", "y")
+        aviso.assert_called_once_with("Atencion", self.gui.SIN_CLAVE)
+        info.assert_not_called()
+
+    def test_descifrar_archivo_ida_y_vuelta(self):
+        self.app.current_priv = self.priv
+        original = b"Contenido secreto\n" * 50
+        cifrado = self.tmp / "datos.txt.enc"
+        salida = self.tmp / "recuperado.txt"
+        cifrado.write_bytes(encrypt_file_blocks(original, self.pub))
+
+        info, error, aviso = self._ejecutar(self.app._descifrar_archivo, self.app.btn_dec_file,
+                                            str(cifrado), str(salida))
+        error.assert_not_called()
+        info.assert_called_once()
+        self.assertEqual(salida.read_bytes(), original)
+
+    def test_descifrar_archivo_alterado_mensaje_fijo(self):
+        self.app.current_priv = self.priv
+        datos = bytearray(encrypt_file_blocks(b"hola mundo", self.pub))
+        datos[-1] ^= 1                              # altera 1 bit del ultimo bloque
+        cifrado = self.tmp / "alterado.enc"
+        salida = self.tmp / "salida.txt"
+        cifrado.write_bytes(bytes(datos))
+
+        info, error, aviso = self._ejecutar(self.app._descifrar_archivo, self.app.btn_dec_file,
+                                            str(cifrado), str(salida))
+        error.assert_called_once_with("Error de Descifrado", "decryption error")
+        info.assert_not_called()
+        self.assertFalse(salida.exists())          # no se escribe nada si falla
 
 
 if __name__ == "__main__":
