@@ -6,7 +6,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from src.rsa import generate_keypair, encrypt_file_blocks, decrypt_file_blocks, verify_hash
+from src.rsa import (generate_keypair, encrypt_file_blocks, decrypt_file_blocks,
+                     sign_hash, verify_hash)
 from src.sha256 import sha256, sha256_file
 
 
@@ -34,9 +35,13 @@ class TestGuiArchivos(unittest.TestCase):
         self._tmp.cleanup()
 
     def _ejecutar(self, handler, boton, abrir, guardar):
-        """Llama al handler con los dialogos simulados y espera a que el hilo termine."""
+        """
+        Llama al handler con los dialogos simulados y espera a que el hilo termine.
+        'abrir' puede ser una lista si el handler abre varios archivos seguidos.
+        """
         mb = self.gui.messagebox
-        with mock.patch.object(self.gui.filedialog, "askopenfilename", return_value=abrir), \
+        abrir_kw = {"side_effect": abrir} if isinstance(abrir, list) else {"return_value": abrir}
+        with mock.patch.object(self.gui.filedialog, "askopenfilename", **abrir_kw), \
              mock.patch.object(self.gui.filedialog, "asksaveasfilename", return_value=guardar), \
              mock.patch.object(mb, "showinfo") as info, \
              mock.patch.object(mb, "showerror") as error, \
@@ -146,6 +151,51 @@ class TestGuiArchivos(unittest.TestCase):
         error.assert_called_once()
         info.assert_not_called()
         self.assertFalse(firma_ruta.exists())
+
+    # ---------------------------------------------------------------- Fase 4
+    def _documento_firmado(self):
+        """Crea un documento y su .sig hexadecimal (formato de 'cli.py sign --out')."""
+        documento = self.tmp / "informe.txt"
+        firma_ruta = self.tmp / "informe.txt.sig"
+        documento.write_bytes(b"Informe final del proyecto\n" * 200)
+        firma = sign_hash(sha256_file(documento), self.priv)
+        firma_ruta.write_text(firma.hex(), encoding="utf-8")
+        return documento, firma_ruta
+
+    def _verificar(self, documento, firma_ruta):
+        return self._ejecutar(self.app._verificar_archivo, self.app.btn_ver_file,
+                              [str(documento), str(firma_ruta)], None)
+
+    def test_verificar_archivo_sin_clave(self):
+        info, error, aviso = self._ejecutar(self.app._verificar_archivo, self.app.btn_ver_file, "x", None)
+        aviso.assert_called_once_with("Atencion", self.gui.SIN_CLAVE)
+        info.assert_not_called()
+
+    def test_verificar_archivo_valido(self):
+        self.app.current_pub = self.pub
+        info, error, aviso = self._verificar(*self._documento_firmado())
+        error.assert_not_called()
+        info.assert_called_once()
+        self.assertIn("EXITOSA", info.call_args[0][1])
+
+    def test_verificar_archivo_alterado(self):
+        self.app.current_pub = self.pub
+        documento, firma_ruta = self._documento_firmado()
+        documento.write_bytes(documento.read_bytes() + b"!")   # se adultera el archivo
+        info, error, aviso = self._verificar(documento, firma_ruta)
+        info.assert_not_called()
+        error.assert_called_once()
+        self.assertEqual(error.call_args[0][0], "Resultado")
+        self.assertIn("FALLIDA", error.call_args[0][1])
+
+    def test_verificar_archivo_sig_no_hex(self):
+        self.app.current_pub = self.pub
+        documento, firma_ruta = self._documento_firmado()
+        firma_ruta.write_text("esto no es hexadecimal", encoding="utf-8")
+        info, error, aviso = self._verificar(documento, firma_ruta)
+        info.assert_not_called()
+        error.assert_called_once()
+        self.assertIn("FALLIDA", error.call_args[0][1])
 
 
 if __name__ == "__main__":

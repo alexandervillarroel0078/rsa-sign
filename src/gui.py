@@ -30,6 +30,7 @@ from .rsa import (
     sign,
     verify,
     sign_hash,
+    verify_hash,
     public_key_fingerprint,
 )
 from .attacks import (
@@ -631,6 +632,10 @@ class RSAGuiApp:
         f_ver_btns.pack(fill="x", padx=5, pady=5)
         btn_verificar = ttk.Button(f_ver_btns, text="Verificar Firma PSS", command=self._verificar_firma)
         btn_verificar.pack(side="left", padx=5)
+        self.btn_ver_file = ttk.Button(f_ver_btns, text="Verificar archivo...", command=self._verificar_archivo)
+        self.btn_ver_file.pack(side="left", padx=5)
+        self.progress_ver = ttk.Progressbar(f_ver_btns, mode="indeterminate", length=90)
+        self.progress_ver.pack(side="left", padx=5)
 
         # Ataque 1: Alteracion de 1 bit
         f_att_bit = ttk.LabelFrame(self.tab5, text="B. Ataque por Alteracion de 1 Bit")
@@ -685,6 +690,41 @@ class RSAGuiApp:
                 messagebox.showerror("Resultado", msg_fallida)
         except Exception as e:
             messagebox.showerror("Error", str(e))
+
+    def _verificar_archivo(self):
+        if not self.current_pub:
+            messagebox.showwarning("Atencion", SIN_CLAVE)
+            return
+        archivo = filedialog.askopenfilename(title="Archivo a verificar")
+        if not archivo:
+            return
+        ruta_sig = filedialog.askopenfilename(
+            title="Firma del archivo (.sig)",
+            initialfile=Path(archivo).name + ".sig",
+            filetypes=[("Firmas", "*.sig"), ("Todos", "*.*")],
+        )
+        if not ruta_sig:
+            return
+        pub = self.current_pub
+
+        def trabajo():
+            m_hash = sha256_file(archivo)
+            texto = Path(ruta_sig).read_text(encoding="utf-8", errors="replace")
+            try:
+                firma = bytes.fromhex(texto.strip())
+            except ValueError:
+                return False  # un .sig que no es hexadecimal no puede ser una firma valida
+            return verify_hash(m_hash, firma, pub)
+
+        def al_terminar(estado, valor):
+            if estado == "error":
+                messagebox.showerror("Error", f"No se pudo verificar el archivo: {valor}")
+            elif valor:
+                messagebox.showinfo("Resultado", "[+] VERIFICACION EXITOSA:\nLa firma del archivo es AUTENTICA y no ha sido alterada.")
+            else:
+                messagebox.showerror("Resultado", "[-] VERIFICACION FALLIDA:\nLa firma es INVALIDA o el archivo fue adulterado.")
+
+        self._en_hilo(self.btn_ver_file, self.progress_ver, trabajo, al_terminar)
 
     def _alterar_bit_firma(self):
         sig_hex = self.ent_ver_sig.get().strip()
